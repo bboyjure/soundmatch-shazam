@@ -1,0 +1,48 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<title>SoundMatch</title>
+<style>
+*{box-sizing:border-box}body{margin:0;min-height:100vh;display:grid;place-items:center;background:radial-gradient(ellipse at top,#172c50,#080e1c 65%);color:#f8fafc;font:16px system-ui,sans-serif}main{width:min(460px,92vw);text-align:center;padding:32px 22px}header{font-weight:700;color:#93c5fd;letter-spacing:2px;font-size:13px}h1{font-size:36px;letter-spacing:-1.5px;margin:42px 0 8px}p{color:#a5b4ca;line-height:1.6}button{border:0;cursor:pointer;color:white;background:#2563eb;border-radius:50%;width:140px;height:140px;margin:35px auto 24px;display:grid;place-items:center;box-shadow:0 0 0 16px #2563eb20,0 0 0 32px #2563eb0d;transition:.2s}button:hover:not(:disabled){background:#3b82f6;transform:scale(1.04)}button:disabled{cursor:wait}button.recording{animation:pulse 1.4s infinite;background:#dc2626}@keyframes pulse{50%{box-shadow:0 0 0 24px #ef444430,0 0 0 40px #ef444410}}#status{font-weight:600;min-height:48px}progress{width:80%;height:8px;accent-color:#60a5fa}article{background:#152238;border:1px solid #263a57;border-radius:20px;padding:22px;text-align:left;margin-top:24px}article h2{overflow-wrap:anywhere;margin:8px 0 20px}.metrics{display:flex;gap:24px}.metrics>div{flex:1}small{color:#a5b4ca;display:block}strong{font-size:24px}footer{font-size:12px;color:#8291a9;margin-top:38px}[hidden]{display:none!important}
+</style>
+</head>
+<body><main>
+<header>♫ SOUNDMATCH</header><h1>What's that song?</h1><p>Identify music with your own audio fingerprinting engine.</p>
+<button id="record" aria-label="Record ten seconds of audio"><svg width="58" height="58" viewBox="0 0 48 48" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round"><rect x="17" y="4" width="14" height="25" rx="7"/><path d="M10 23v2a14 14 0 0 0 28 0v-2M24 39v6M17 45h14"/></svg></button>
+<p id="status" role="status" aria-live="polite">Tap to recognize</p><progress id="progress" max="10" value="0" hidden></progress>
+<article id="result" hidden><small>BEST MATCH</small><h2 id="song"></h2><div class="metrics"><div><small>Song position</small><strong id="offset"></strong></div><div><small>Matching votes</small><strong id="score"></strong></div></div></article>
+<footer>10-second recording · Local Python backend</footer>
+</main><script>
+const button=document.querySelector('#record'), status=document.querySelector('#status'), progress=document.querySelector('#progress'), result=document.querySelector('#result');
+button.addEventListener('click', async()=>{
+ let stream, timer;
+ button.disabled=true; result.hidden=true; status.textContent='Waiting for microphone permission…';
+ try {
+  const stream = await navigator.mediaDevices.getUserMedia({
+    audio: {
+        echoCancellation: false,
+        noiseSuppression: false,
+        autoGainControl: false,
+        channelCount: 1
+    }
+});
+  const recorder=new MediaRecorder(stream), chunks=[];
+  const recorded=new Promise((resolve,reject)=>{
+   recorder.ondataavailable=e=>{if(e.data.size)chunks.push(e.data)};
+   recorder.onstop=()=>resolve(new Blob(chunks,{type:recorder.mimeType}));
+   recorder.onerror=e=>reject(e.error || new Error('Recording failed'));
+  });
+  recorder.start(); button.classList.add('recording'); progress.hidden=false; progress.value=0;
+  const start=performance.now(); status.textContent='Listening… 10 s';
+  timer=setInterval(()=>{const elapsed=(performance.now()-start)/1000;progress.value=Math.min(elapsed,10);status.textContent=`Listening… ${Math.max(0,Math.ceil(10-elapsed))} s`;if(elapsed>=10){clearInterval(timer);if(recorder.state!=='inactive')recorder.stop()}},100);
+  const blob=await recorded; clearInterval(timer);stream.getTracks().forEach(t=>t.stop());button.classList.remove('recording');progress.hidden=true;status.textContent='Recognizing song…';
+  const form=new FormData();form.append('audio',blob,'recording');
+  const response=await fetch('/recognize',{method:'POST',body:form});const data=await response.json();
+  if(!response.ok)throw new Error(data.error || 'Server error');
+  if(!data.found){status.textContent='No matching hashes found. Try again.';return;}
+  document.querySelector('#song').textContent=data.song;document.querySelector('#offset').textContent=data.offset.toFixed(1)+' s';document.querySelector('#score').textContent=data.score;result.hidden=false;status.textContent='Best match found!';
+ }catch(error){status.textContent=error.message || 'Unable to record audio.';}
+ finally{clearInterval(timer);if(stream)stream.getTracks().forEach(t=>t.stop());button.disabled=false;button.classList.remove('recording');progress.hidden=true;}
+});
+</script></body></html>

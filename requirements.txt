@@ -1,0 +1,11 @@
+numpy
+soundfile
+matplotlib
+#pytest
+#fastapi
+#uvicorn[standard]
+#python-multipart
+flask
+scipy
+scipy-stubs
+librosa
